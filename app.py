@@ -1,7 +1,8 @@
 
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, send_file
 import os
 import csv
+import io
 
 app = Flask(__name__)
 
@@ -30,25 +31,19 @@ def load_data():
     bookings.clear()
 
     if os.path.exists("dnr_bookings.txt"):
-        file = open("dnr_bookings.txt", "r")
+        with open("dnr_bookings.txt", "r") as file:
+            for line in file:
+                data = line.strip().split("|")
 
-        for line in file:
-            data = line.strip().split("|")
-
-            if len(data) == 7:
-                bookings.append(data)
-
-        file.close()
+                if len(data) == 7:
+                    bookings.append(data)
 
 
 # Save Booking Data
 def save_data():
-    file = open("dnr_bookings.txt", "w")
-
-    for data in bookings:
-        file.write("|".join(data) + "\n")
-
-    file.close()
+    with open("dnr_bookings.txt", "w") as file:
+        for data in bookings:
+            file.write("|".join(data) + "\n")
 
 
 # Generate PNR
@@ -56,9 +51,8 @@ def get_pnr():
     number = 1001
 
     if os.path.exists("dnr_pnr.txt"):
-        file = open("dnr_pnr.txt", "r")
-        number = int(file.read())
-        file.close()
+        with open("dnr_pnr.txt", "r") as file:
+            number = int(file.read())
 
     elif len(bookings) > 0:
         for data in bookings:
@@ -70,15 +64,14 @@ def get_pnr():
 
 # Save Next PNR
 def save_pnr(number):
-    file = open("dnr_pnr.txt", "w")
-    file.write(str(number))
-    file.close()
+    with open("dnr_pnr.txt", "w") as file:
+        file.write(str(number))
 
 
-# Export Data to Excel
+# Create Excel CSV File
 def export_excel():
-    file = open("DNR_Bookings.csv", "w", newline="")
-    writer = csv.writer(file)
+    output = io.StringIO()
+    writer = csv.writer(output)
 
     writer.writerow([
         "PNR",
@@ -93,7 +86,22 @@ def export_excel():
     for data in bookings:
         writer.writerow(data)
 
-    file.close()
+    file_data = io.BytesIO(
+        output.getvalue().encode("utf-8-sig")
+    )
+
+    file_data.seek(0)
+
+    return send_file(
+        file_data,
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name="DNR_Bookings.csv"
+    )
+
+
+# Load Data When Website Starts
+load_data()
 
 
 # Website Home Page
@@ -145,7 +153,6 @@ def home():
 
                 save_data()
                 save_pnr(pnr + 1)
-                export_excel()
 
                 result = data
                 message = "Ticket booked successfully!"
@@ -188,17 +195,15 @@ def home():
 
             if found:
                 save_data()
-                export_excel()
                 message = "Ticket cancelled successfully."
 
             else:
                 message = "PNR not found."
 
-        # Update Excel
+        # Download Excel
         elif action == "excel":
 
-            export_excel()
-            message = "Excel records updated successfully."
+            return export_excel()
 
     return render_template(
         "index.html",
@@ -213,13 +218,8 @@ def home():
 # Start Website
 if __name__ == "__main__":
 
-    load_data()
-    export_excel()
-
     app.run(
-    host="0.0.0.0",
-    port=int(os.environ.get("PORT", 5000)),
-    debug=False
-)
-
-    
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000)),
+        debug=False
+    )
