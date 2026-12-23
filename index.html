@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>DNR Travels</title>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial;
+            background: #eef2f7;
+        }
+
+        header {
+            background: #102b50;
+            color: white;
+            padding: 25px;
+            text-align: center;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 32px;
+        }
+
+        .container {
+            width: 85%;
+            max-width: 850px;
+            margin: 30px auto;
+        }
+
+        .card {
+            background: white;
+            padding: 25px;
+            margin-bottom: 20px;
+            border-radius: 12px;
+            box-shadow: 0 3px 12px #cccccc;
+        }
+
+        h2 {
+            color: #102b50;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 12px;
+            margin-top: 8px;
+            margin-bottom: 15px;
+            border: 1px solid #cccccc;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+
+        button {
+            background: #102b50;
+            color: white;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #e67e22;
+        }
+
+        .message {
+            background: #e1f5e8;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            color: #155724;
+        }
+
+        .ticket {
+            background: #fff8e8;
+            border: 2px dashed #e67e22;
+            padding: 20px;
+            border-radius: 10px;
+            line-height: 1.8;
+        }
+
+        .small {
+            color: #666;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 10px;
+            border: 1px solid #dddddd;
+            text-align: left;
+        }
+
+        th {
+            background: #102b50;
+            color: white;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>DNR TRAVELS</h1>
+    <p>Safe Journey | Comfortable Journey</p>
+    <p>AC BUS SERVICE</p>
+</header>
+
+<div class="container">
+
+    {% if message %}
+    <div class="message">
+        {{ message }}
+    </div>
+    {% endif %}
+
+    <div class="card">
+        <h2>Book Your Journey</h2>
+        <p class="small">Chandrapur to Nagpur Bus Service</p>
+
+        <form method="POST">
+
+            <label>Passenger Name</label>
+            <input type="text" name="name"
+                   placeholder="Enter your name" required>
+
+            <label>Passenger Age</label>
+            <input type="number" name="age"
+                   placeholder="Enter age" required>
+
+            <label>From</label>
+            <select name="start" required>
+                {% for stop in stops %}
+                <option value="{{ loop.index0 }}">
+                    {{ stop }}
+                </option>
+                {% endfor %}
+            </select>
+
+            <label>To</label>
+            <select name="end" required>
+                {% for stop in stops %}
+                {% if not loop.first %}
+                <option value="{{ loop.index0 }}">
+                    {{ stop }}
+                </option>
+                {% endif %}
+                {% endfor %}
+            </select>
+
+            <label>Bus Type</label>
+            <input type="text" value="AC BUS" readonly>
+
+            <label>Payment Method</label>
+            <select name="payment">
+                <option value="Card">Credit Card</option>
+                <option value="Debit Card">Debit Card</option>
+            </select>
+
+            <button type="submit" name="action" value="book">
+                BOOK TICKET
+            </button>
+
+        </form>
+    </div>
+
+
+    <div class="card">
+        <h2>Search Your Ticket</h2>
+
+        <form method="POST">
+            <input type="number" name="pnr"
+                   placeholder="Enter PNR Number" required>
+
+            <button type="submit" name="action" value="search">
+                SEARCH PNR
+            </button>
+        </form>
+    </div>
+
+
+    {% if result %}
+    <div class="card">
+        <h2>Your Bus Ticket</h2>
+
+        <div class="ticket">
+            <h2>DNR TRAVELS</h2>
+            <h3>BUS RESERVATION TICKET</h3>
+
+            <p><b>PNR Number:</b> {{ result[0] }}</p>
+            <p><b>Passenger:</b> {{ result[1] }}</p>
+            <p><b>Age:</b> {{ result[2] }}</p>
+            <p><b>From:</b> {{ result[3] }}</p>
+            <p><b>To:</b> {{ result[4] }}</p>
+            <p><b>Bus Type:</b> AC BUS</p>
+            <p><b>Payment:</b> {{ result[6] }}</p>
+            <h3>Fare: ₹{{ result[5] }}</h3>
+
+            <p>Thank you for booking with DNR Travels!</p>
+        </div>
+    </div>
+    {% endif %}
+
+
+    <div class="card">
+        <h2>All PNR Numbers</h2>
+
+        <form method="POST">
+            <button type="submit" name="action" value="all">
+                SHOW ALL PNR
+            </button>
+        </form>
+
+        {% if show_all and bookings %}
+        <table>
+            <tr>
+                <th>PNR</th>
+                <th>Passenger</th>
+                <th>From</th>
+                <th>To</th>
+            </tr>
+
+            {% for data in bookings %}
+            <tr>
+                <td>{{ data[0] }}</td>
+                <td>{{ data[1] }}</td>
+                <td>{{ data[3] }}</td>
+                <td>{{ data[4] }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+        {% endif %}
+    </div>
+
+
+    <div class="card">
+        <h2>Cancel Ticket</h2>
+
+        <form method="POST">
+            <input type="number" name="pnr"
+                   placeholder="Enter PNR to cancel" required>
+
+            <button type="submit" name="action" value="cancel">
+                CANCEL TICKET
+            </button>
+        </form>
+    </div>
+
+
+    <div class="card">
+        <h2>Excel Booking Records</h2>
+
+        <p>All booking details are saved in DNR_Bookings.csv.</p>
+
+        <form method="POST">
+            <button type="submit" name="action" value="excel">
+                UPDATE EXCEL RECORDS
+            </button>
+        </form>
+    </div>
+
+</div>
+
+<footer>
+    © 2026 DNR Travels | All Rights Reserved
+</footer>
+
+</body>
+</html>
