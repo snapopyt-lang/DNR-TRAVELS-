@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html>
 <head>
@@ -173,7 +174,6 @@
         </form>
     </div>
 
-
     <div class="card">
         <h2>Search Your Ticket</h2>
 
@@ -186,7 +186,6 @@
             </button>
         </form>
     </div>
-
 
     {% if result %}
     <div class="card">
@@ -209,7 +208,6 @@
         </div>
     </div>
     {% endif %}
-
 
     <div class="card">
         <h2>All PNR Numbers</h2>
@@ -241,7 +239,6 @@
         {% endif %}
     </div>
 
-
     <div class="card">
         <h2>Cancel Ticket</h2>
 
@@ -255,15 +252,14 @@
         </form>
     </div>
 
-
     <div class="card">
         <h2>Excel Booking Records</h2>
 
-        <p>All booking details are saved in DNR_Bookings.csv.</p>
+        <p>All bookings are maintained in one Master Excel file.</p>
 
         <form method="POST">
             <button type="submit" name="action" value="excel">
-                UPDATE EXCEL RECORDS
+                DOWNLOAD MASTER EXCEL
             </button>
         </form>
     </div>
@@ -276,3 +272,4 @@
 
 </body>
 </html>
+
