@@ -1,16 +1,15 @@
 
 from flask import Flask, render_template, request, send_file, jsonify
-import sqlite3
 import os
 from datetime import datetime, date, timedelta
 from openpyxl import Workbook
 from io import BytesIO
+import psycopg
+from psycopg.rows import dict_row
 
 app = Flask(__name__)
 
-# -----------------------------
-# DNR TRAVELS BASIC DETAILS
-# -----------------------------
+# DNR TRAVELS DETAILS
 
 stops = [
     "Chandrapur",
@@ -42,101 +41,92 @@ stop_minutes = [0, 30, 60, 100, 130, 145, 160, 180, 190]
 
 TOTAL_SEATS = 44
 
-DB_FILE = os.environ.get("DB_PATH", "dnr_travels.db")
+DATABASE_URL = os.environ.get("DATABASE_URL")
 
 
-# -----------------------------
 # DATABASE CONNECTION
-# -----------------------------
 
 def get_db():
-    connection = sqlite3.connect(DB_FILE, timeout=30)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not configured")
+
+    db_url = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+    return psycopg.connect(
+        db_url,
+        row_factory=dict_row
+    )
 
 
-# -----------------------------
 # CREATE DATABASE TABLES
-# -----------------------------
 
 def create_tables():
-    connection = get_db()
+    with get_db() as connection:
 
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS reservations (
-            pnr INTEGER PRIMARY KEY,
-            travel_date TEXT NOT NULL,
-            bus_id INTEGER NOT NULL,
-            bus_time TEXT NOT NULL,
-            payment TEXT NOT NULL
-        )
-    """)
+        connection.execute("""
+            CREATE SEQUENCE IF NOT EXISTS dnr_pnr_seq
+            START WITH 1001
+        """)
 
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS passengers (
-            passenger_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            pnr INTEGER NOT NULL,
-            name TEXT NOT NULL,
-            age INTEGER NOT NULL,
-            start_index INTEGER NOT NULL,
-            end_index INTEGER NOT NULL,
-            seat_no INTEGER NOT NULL,
-            fare INTEGER NOT NULL,
-            FOREIGN KEY (pnr)
-                REFERENCES reservations(pnr)
-                ON DELETE CASCADE
-        )
-    """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS reservations (
+                pnr INTEGER PRIMARY KEY,
+                travel_date DATE NOT NULL,
+                bus_id INTEGER NOT NULL,
+                bus_time TEXT NOT NULL,
+                payment TEXT NOT NULL
+            )
+        """)
 
-    connection.commit()
-    connection.close()
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS passengers (
+                passenger_id BIGSERIAL PRIMARY KEY,
+                pnr INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                age INTEGER NOT NULL,
+                start_index INTEGER NOT NULL,
+                end_index INTEGER NOT NULL,
+                seat_no INTEGER NOT NULL,
+                fare INTEGER NOT NULL,
+                FOREIGN KEY (pnr)
+                    REFERENCES reservations(pnr)
+                    ON DELETE CASCADE
+            )
+        """)
 
 
 create_tables()
 
 
-# -----------------------------
 # HELPER FUNCTIONS
-# -----------------------------
 
 def get_stop_time(bus_id, stop_index):
-    departure = datetime.strptime(
-        buses[bus_id], "%H:%M"
-    )
-
-    arrival = departure + timedelta(
-        minutes=stop_minutes[stop_index]
-    )
-
+    departure = datetime.strptime(buses[bus_id], "%H:%M")
+    arrival = departure + timedelta(minutes=stop_minutes[stop_index])
     return arrival.strftime("%I:%M %p")
 
 
 def get_booking(pnr):
-    connection = get_db()
 
-    reservation = connection.execute(
-        "SELECT * FROM reservations WHERE pnr = ?",
-        (pnr,)
-    ).fetchone()
+    with get_db() as connection:
 
-    passengers = []
+        reservation = connection.execute(
+            "SELECT * FROM reservations WHERE pnr = %s",
+            (pnr,)
+        ).fetchone()
 
-    if reservation:
+        if not reservation:
+            return None
+
         passengers = connection.execute("""
             SELECT * FROM passengers
-            WHERE pnr = ?
+            WHERE pnr = %s
             ORDER BY passenger_id
         """, (pnr,)).fetchall()
 
-    connection.close()
-
-    if not reservation:
-        return None
-
     return {
         "pnr": reservation["pnr"],
-        "travel_date": reservation["travel_date"],
+        "travel_date": reservation["travel_date"].isoformat(),
         "bus_id": reservation["bus_id"],
         "bus_name": bus_names[reservation["bus_id"]],
         "bus_time": reservation["bus_time"],
@@ -147,27 +137,24 @@ def get_booking(pnr):
 
 
 def get_booked_seats(travel_date, bus_id, start, end):
-    connection = get_db()
 
-    rows = connection.execute("""
-        SELECT DISTINCT seat_no
-        FROM passengers
-        JOIN reservations
-        ON passengers.pnr = reservations.pnr
-        WHERE reservations.travel_date = ?
-        AND reservations.bus_id = ?
-        AND passengers.start_index < ?
-        AND passengers.end_index > ?
-    """, (travel_date, bus_id, end, start)).fetchall()
+    with get_db() as connection:
 
-    connection.close()
+        rows = connection.execute("""
+            SELECT DISTINCT passengers.seat_no
+            FROM passengers
+            JOIN reservations
+            ON passengers.pnr = reservations.pnr
+            WHERE reservations.travel_date = %s
+            AND reservations.bus_id = %s
+            AND passengers.start_index < %s
+            AND passengers.end_index > %s
+        """, (travel_date, bus_id, end, start)).fetchall()
 
     return [row["seat_no"] for row in rows]
 
 
-# -----------------------------
 # AVAILABLE SEATS
-# -----------------------------
 
 @app.route("/available-seats")
 def available_seats():
@@ -207,34 +194,30 @@ def available_seats():
     })
 
 
-# -----------------------------
 # MASTER EXCEL DOWNLOAD
-# -----------------------------
 
 def download_excel():
 
-    connection = get_db()
+    with get_db() as connection:
 
-    rows = connection.execute("""
-        SELECT
-            reservations.pnr,
-            reservations.travel_date,
-            reservations.bus_id,
-            reservations.bus_time,
-            passengers.name,
-            passengers.age,
-            passengers.seat_no,
-            passengers.start_index,
-            passengers.end_index,
-            passengers.fare,
-            reservations.payment
-        FROM reservations
-        JOIN passengers
-        ON reservations.pnr = passengers.pnr
-        ORDER BY reservations.pnr
-    """).fetchall()
-
-    connection.close()
+        rows = connection.execute("""
+            SELECT
+                reservations.pnr,
+                reservations.travel_date,
+                reservations.bus_id,
+                reservations.bus_time,
+                passengers.name,
+                passengers.age,
+                passengers.seat_no,
+                passengers.start_index,
+                passengers.end_index,
+                passengers.fare,
+                reservations.payment
+            FROM reservations
+            JOIN passengers
+            ON reservations.pnr = passengers.pnr
+            ORDER BY reservations.pnr
+        """).fetchall()
 
     workbook = Workbook()
     sheet = workbook.active
@@ -292,9 +275,7 @@ def download_excel():
     )
 
 
-# -----------------------------
 # HOME PAGE
-# -----------------------------
 
 @app.route("/", methods=["GET", "POST"])
 def home():
@@ -308,9 +289,7 @@ def home():
 
         action = request.form.get("action")
 
-        # ---------------------
         # BOOK TICKET
-        # ---------------------
 
         if action == "book":
 
@@ -319,10 +298,6 @@ def home():
             start = request.form.get("start", "")
             end = request.form.get("end", "")
             payment = request.form.get("payment", "")
-
-            names = request.form.getlist("name[]")
-            ages = request.form.getlist("age[]")
-            seats = request.form.getlist("seat[]")
 
             try:
                 date.fromisoformat(travel_date)
@@ -342,15 +317,18 @@ def home():
                 if payment not in ["Credit Card", "Debit Card"]:
                     raise ValueError("Invalid payment")
 
-                if not names or len(names) != len(ages) or len(names) != len(seats):
+                if not names_valid(request.form):
                     raise ValueError("Passenger details missing")
+
+                names = request.form.getlist("name[]")
+                ages = request.form.getlist("age[]")
+                seats = request.form.getlist("seat[]")
 
                 if len(names) > TOTAL_SEATS:
                     raise ValueError("Too many passengers")
 
                 clean_passengers = []
                 selected_seats = []
-
                 fare = prices[end] - prices[start]
 
                 for i in range(len(names)):
@@ -369,7 +347,9 @@ def home():
                         raise ValueError("Invalid seat number")
 
                     if seat in selected_seats:
-                        raise ValueError("Two passengers cannot use the same seat")
+                        raise ValueError(
+                            "Two passengers cannot use the same seat"
+                        )
 
                     selected_seats.append(seat)
 
@@ -379,95 +359,79 @@ def home():
                         "seat": seat
                     })
 
-                connection = get_db()
+                with get_db() as connection:
 
-                # Prevent simultaneous duplicate seat bookings
-                connection.execute("BEGIN IMMEDIATE")
+                    # Lock this bus and date while booking
+                    lock_key = travel_date + "|" + str(bus_id)
 
-                booked = connection.execute("""
-                    SELECT DISTINCT passengers.seat_no
-                    FROM passengers
-                    JOIN reservations
-                    ON passengers.pnr = reservations.pnr
-                    WHERE reservations.travel_date = ?
-                    AND reservations.bus_id = ?
-                    AND passengers.start_index < ?
-                    AND passengers.end_index > ?
-                """, (travel_date, bus_id, end, start)).fetchall()
+                    connection.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                        (lock_key,)
+                    )
 
-                booked_seats = [row["seat_no"] for row in booked]
+                    booked = connection.execute("""
+                        SELECT DISTINCT passengers.seat_no
+                        FROM passengers
+                        JOIN reservations
+                        ON passengers.pnr = reservations.pnr
+                        WHERE reservations.travel_date = %s
+                        AND reservations.bus_id = %s
+                        AND passengers.start_index < %s
+                        AND passengers.end_index > %s
+                    """, (travel_date, bus_id, end, start)).fetchall()
 
-                for seat in selected_seats:
-                    if seat in booked_seats:
-                        raise ValueError(
-                            "Seat " + str(seat) + " is already booked"
-                        )
+                    booked_seats = [
+                        row["seat_no"] for row in booked
+                    ]
 
-                next_pnr = connection.execute(
-                    "SELECT MAX(pnr) FROM reservations"
-                ).fetchone()[0]
+                    for seat in selected_seats:
+                        if seat in booked_seats:
+                            raise ValueError(
+                                "Seat " + str(seat) + " is already booked"
+                            )
 
-                if next_pnr is None:
-                    next_pnr = 1000
+                    pnr = connection.execute(
+                        "SELECT nextval('dnr_pnr_seq') AS pnr"
+                    ).fetchone()["pnr"]
 
-                pnr = next_pnr + 1
-
-                connection.execute("""
-                    INSERT INTO reservations
-                    (pnr, travel_date, bus_id, bus_time, payment)
-                    VALUES (?, ?, ?, ?, ?)
-                """, (
-                    pnr,
-                    travel_date,
-                    bus_id,
-                    buses[bus_id],
-                    payment
-                ))
-
-                for passenger in clean_passengers:
                     connection.execute("""
-                        INSERT INTO passengers
-                        (pnr, name, age, start_index, end_index, seat_no, fare)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO reservations
+                        (pnr, travel_date, bus_id, bus_time, payment)
+                        VALUES (%s, %s, %s, %s, %s)
                     """, (
                         pnr,
-                        passenger["name"],
-                        passenger["age"],
-                        start,
-                        end,
-                        passenger["seat"],
-                        fare
+                        travel_date,
+                        bus_id,
+                        buses[bus_id],
+                        payment
                     ))
 
-                connection.commit()
-                connection.close()
+                    for passenger in clean_passengers:
+
+                        connection.execute("""
+                            INSERT INTO passengers
+                            (pnr, name, age, start_index, end_index, seat_no, fare)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        """, (
+                            pnr,
+                            passenger["name"],
+                            passenger["age"],
+                            start,
+                            end,
+                            passenger["seat"],
+                            fare
+                        ))
 
                 result = get_booking(pnr)
                 message = "Tickets booked successfully!"
 
             except ValueError as error:
-                if "connection" in locals():
-                    try:
-                        connection.rollback()
-                        connection.close()
-                    except:
-                        pass
-
                 message = str(error)
 
             except Exception:
-                if "connection" in locals():
-                    try:
-                        connection.rollback()
-                        connection.close()
-                    except:
-                        pass
-
                 message = "Booking could not be completed. Please try again."
 
-        # ---------------------
         # SEARCH PNR
-        # ---------------------
 
         elif action == "search":
 
@@ -481,28 +445,27 @@ def home():
             else:
                 message = "PNR not found."
 
-        # ---------------------
         # SHOW ALL PNR
-        # ---------------------
 
         elif action == "all":
 
-            connection = get_db()
+            with get_db() as connection:
 
-            rows = connection.execute("""
-                SELECT
-                    reservations.pnr,
-                    reservations.travel_date,
-                    reservations.bus_id,
-                    COUNT(passengers.passenger_id) AS passenger_count
-                FROM reservations
-                LEFT JOIN passengers
-                ON reservations.pnr = passengers.pnr
-                GROUP BY reservations.pnr
-                ORDER BY reservations.pnr DESC
-            """).fetchall()
-
-            connection.close()
+                rows = connection.execute("""
+                    SELECT
+                        reservations.pnr,
+                        reservations.travel_date,
+                        reservations.bus_id,
+                        COUNT(passengers.passenger_id) AS passenger_count
+                    FROM reservations
+                    LEFT JOIN passengers
+                    ON reservations.pnr = passengers.pnr
+                    GROUP BY
+                        reservations.pnr,
+                        reservations.travel_date,
+                        reservations.bus_id
+                    ORDER BY reservations.pnr DESC
+                """).fetchall()
 
             bookings = rows
             show_all = True
@@ -510,9 +473,7 @@ def home():
             if not bookings:
                 message = "No bookings available."
 
-        # ---------------------
         # CANCEL TICKET
-        # ---------------------
 
         elif action == "cancel":
 
@@ -520,16 +481,14 @@ def home():
 
             if pnr_text.isdigit():
 
-                connection = get_db()
+                with get_db() as connection:
 
-                cursor = connection.execute(
-                    "DELETE FROM reservations WHERE pnr = ?",
-                    (int(pnr_text),)
-                )
+                    cursor = connection.execute(
+                        "DELETE FROM reservations WHERE pnr = %s",
+                        (int(pnr_text),)
+                    )
 
-                connection.commit()
-                deleted = cursor.rowcount
-                connection.close()
+                    deleted = cursor.rowcount
 
                 if deleted:
                     message = "Ticket cancelled successfully. Seats are now available."
@@ -539,9 +498,7 @@ def home():
             else:
                 message = "Please enter a valid PNR."
 
-        # ---------------------
         # DOWNLOAD EXCEL
-        # ---------------------
 
         elif action == "excel":
             return download_excel()
@@ -559,9 +516,19 @@ def home():
     )
 
 
-# -----------------------------
+def names_valid(form):
+    names = form.getlist("name[]")
+    ages = form.getlist("age[]")
+    seats = form.getlist("seat[]")
+
+    return (
+        len(names) > 0
+        and len(names) == len(ages)
+        and len(names) == len(seats)
+    )
+
+
 # START WEBSITE
-# -----------------------------
 
 if __name__ == "__main__":
     app.run(
