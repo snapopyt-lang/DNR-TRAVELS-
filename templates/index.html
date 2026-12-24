@@ -4,10 +4,12 @@
 <head>
     <title>DNR Travels</title>
 
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
     <style>
         body {
             margin: 0;
-            font-family: Arial;
+            font-family: Arial, sans-serif;
             background: #eef2f7;
         }
 
@@ -24,17 +26,17 @@
         }
 
         .container {
-            width: 85%;
-            max-width: 850px;
-            margin: 30px auto;
+            width: 90%;
+            max-width: 900px;
+            margin: 25px auto;
         }
 
         .card {
             background: white;
-            padding: 25px;
+            padding: 22px;
             margin-bottom: 20px;
             border-radius: 12px;
-            box-shadow: 0 3px 12px #cccccc;
+            box-shadow: 0 3px 12px #ccc;
         }
 
         h2 {
@@ -46,7 +48,7 @@
             padding: 12px;
             margin-top: 8px;
             margin-bottom: 15px;
-            border: 1px solid #cccccc;
+            border: 1px solid #ccc;
             border-radius: 6px;
             box-sizing: border-box;
         }
@@ -54,10 +56,11 @@
         button {
             background: #102b50;
             color: white;
-            padding: 12px 20px;
+            padding: 12px 18px;
             border: none;
             border-radius: 6px;
             cursor: pointer;
+            margin-top: 8px;
         }
 
         button:hover {
@@ -75,23 +78,67 @@
         .ticket {
             background: #fff8e8;
             border: 2px dashed #e67e22;
-            padding: 20px;
+            padding: 18px;
             border-radius: 10px;
             line-height: 1.8;
+            margin-top: 15px;
         }
 
         .small {
             color: #666;
         }
 
+        .passenger {
+            border: 1px solid #ddd;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 12px;
+        }
+
+        .remove {
+            background: #b52b27;
+        }
+
+        .amenities {
+            background: #eaf5ff;
+            padding: 15px;
+            border-radius: 8px;
+            line-height: 1.9;
+        }
+
+        .seat-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin: 12px 0;
+        }
+
+        .seat {
+            border: 1px solid #ccc;
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+        }
+
+        .seat.booked {
+            background: #ffdada;
+            color: #a00;
+        }
+
+        .seat.available {
+            background: #e1f5e8;
+            color: #155724;
+        }
+
         table {
             width: 100%;
             border-collapse: collapse;
+            margin-top: 15px;
         }
 
         th, td {
             padding: 10px;
-            border: 1px solid #dddddd;
+            border: 1px solid #ddd;
             text-align: left;
         }
 
@@ -128,18 +175,32 @@
         <h2>Book Your Journey</h2>
         <p class="small">Chandrapur to Nagpur Bus Service</p>
 
-        <form method="POST">
+        <form method="POST" id="bookingForm">
 
-            <label>Passenger Name</label>
-            <input type="text" name="name"
-                   placeholder="Enter your name" required>
+            <label>Journey Date</label>
+            <input type="date" name="travel_date"
+                   id="travel_date" required>
 
-            <label>Passenger Age</label>
-            <input type="number" name="age"
-                   placeholder="Enter age" required>
+            <label>Select Bus</label>
+            <select name="bus_id" id="bus_id" required>
+                <option value="">Select Bus</option>
+                <option value="1">DNR Bus 1 - 09:00 AM</option>
+                <option value="2">DNR Bus 2 - 04:00 PM</option>
+                <option value="3">DNR Bus 3 - 07:00 PM</option>
+            </select>
+
+            <div class="amenities">
+                <b>Bus Facilities</b><br>
+                ✓ AC Bus<br>
+                ✓ Wi-Fi Available<br>
+                ✓ Complimentary Clean Drinking Water Bottle<br>
+                ✓ 44 Seats
+            </div>
+
+            <br>
 
             <label>From</label>
-            <select name="start" required>
+            <select name="start" id="start" required>
                 {% for stop in stops %}
                 <option value="{{ loop.index0 }}">
                     {{ stop }}
@@ -148,7 +209,7 @@
             </select>
 
             <label>To</label>
-            <select name="end" required>
+            <select name="end" id="end" required>
                 {% for stop in stops %}
                 {% if not loop.first %}
                 <option value="{{ loop.index0 }}">
@@ -158,21 +219,99 @@
                 {% endfor %}
             </select>
 
-            <label>Bus Type</label>
-            <input type="text" value="AC BUS" readonly>
+            <h3>Seat Availability</h3>
+
+            <p class="small">
+                Green = Available | Red = Already Booked
+            </p>
+
+            <div id="seatGrid" class="seat-grid">
+                Select date, bus and route to check seats.
+            </div>
+
+            <div id="passengers">
+
+                <div class="passenger">
+                    <h3>Passenger 1</h3>
+
+                    <label>Name</label>
+                    <input type="text" name="name[]"
+                           placeholder="Passenger name" required>
+
+                    <label>Age</label>
+                    <input type="number" name="age[]"
+                           min="1" max="120"
+                           placeholder="Age" required>
+
+                    <label>Seat Number</label>
+                    <select name="seat[]" class="seat-select" required>
+                        <option value="">Select Seat</option>
+                        {% for seat in range(1, total_seats + 1) %}
+                        <option value="{{ seat }}">Seat {{ seat }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+            </div>
+
+            <button type="button" id="addPassenger">
+                + ADD PASSENGER
+            </button>
 
             <label>Payment Method</label>
-            <select name="payment">
-                <option value="Card">Credit Card</option>
+            <select name="payment" required>
+                <option value="Credit Card">Credit Card</option>
                 <option value="Debit Card">Debit Card</option>
             </select>
 
+            <h3 id="totalFare">Total Fare: ₹0</h3>
+
             <button type="submit" name="action" value="book">
-                BOOK TICKET
+                CONFIRM BOOKING
             </button>
 
         </form>
     </div>
+
+
+    {% if result %}
+    <div class="card">
+        <h2>Your Bus Ticket</h2>
+
+        <div class="ticket">
+            <h2>DNR TRAVELS</h2>
+            <h3>BUS RESERVATION TICKET</h3>
+
+            <p><b>PNR:</b> {{ result.pnr }}</p>
+            <p><b>Journey Date:</b> {{ result.travel_date }}</p>
+            <p><b>Bus:</b> {{ result.bus_name }}</p>
+            <p><b>Departure:</b> {{ result.bus_time }}</p>
+            <p><b>Bus Type:</b> AC BUS</p>
+            <p><b>Payment:</b> {{ result.payment }}</p>
+
+            <hr>
+
+            <h3>Passenger Details</h3>
+
+            {% for passenger in result.passengers %}
+            <p>
+                <b>Passenger:</b> {{ passenger.name }}<br>
+                <b>Age:</b> {{ passenger.age }}<br>
+                <b>Seat:</b> {{ passenger.seat_no }}<br>
+                <b>From:</b> {{ stops[passenger.start_index] }}<br>
+                <b>To:</b> {{ stops[passenger.end_index] }}<br>
+                <b>Fare:</b> ₹{{ passenger.fare }}
+            </p>
+            <hr>
+            {% endfor %}
+
+            <h3>Total Fare: ₹{{ result.total_fare }}</h3>
+
+            <p>Thank you for booking with DNR Travels!</p>
+        </div>
+    </div>
+    {% endif %}
+
 
     <div class="card">
         <h2>Search Your Ticket</h2>
@@ -187,27 +326,6 @@
         </form>
     </div>
 
-    {% if result %}
-    <div class="card">
-        <h2>Your Bus Ticket</h2>
-
-        <div class="ticket">
-            <h2>DNR TRAVELS</h2>
-            <h3>BUS RESERVATION TICKET</h3>
-
-            <p><b>PNR Number:</b> {{ result[0] }}</p>
-            <p><b>Passenger:</b> {{ result[1] }}</p>
-            <p><b>Age:</b> {{ result[2] }}</p>
-            <p><b>From:</b> {{ result[3] }}</p>
-            <p><b>To:</b> {{ result[4] }}</p>
-            <p><b>Bus Type:</b> AC BUS</p>
-            <p><b>Payment:</b> {{ result[6] }}</p>
-            <h3>Fare: ₹{{ result[5] }}</h3>
-
-            <p>Thank you for booking with DNR Travels!</p>
-        </div>
-    </div>
-    {% endif %}
 
     <div class="card">
         <h2>All PNR Numbers</h2>
@@ -222,22 +340,23 @@
         <table>
             <tr>
                 <th>PNR</th>
-                <th>Passenger</th>
-                <th>From</th>
-                <th>To</th>
+                <th>Date</th>
+                <th>Bus</th>
+                <th>Passengers</th>
             </tr>
 
             {% for data in bookings %}
             <tr>
-                <td>{{ data[0] }}</td>
-                <td>{{ data[1] }}</td>
-                <td>{{ data[3] }}</td>
-                <td>{{ data[4] }}</td>
+                <td>{{ data.pnr }}</td>
+                <td>{{ data.travel_date }}</td>
+                <td>{{ bus_names[data.bus_id] }}</td>
+                <td>{{ data.passenger_count }}</td>
             </tr>
             {% endfor %}
         </table>
         {% endif %}
     </div>
+
 
     <div class="card">
         <h2>Cancel Ticket</h2>
@@ -252,10 +371,11 @@
         </form>
     </div>
 
-    <div class="card">
-        <h2>Excel Booking Records</h2>
 
-        <p>All bookings are maintained in one Master Excel file.</p>
+    <div class="card">
+        <h2>Master Excel Booking Records</h2>
+
+        <p>Download the latest complete booking records.</p>
 
         <form method="POST">
             <button type="submit" name="action" value="excel">
@@ -270,6 +390,213 @@
     © 2026 DNR Travels | All Rights Reserved
 </footer>
 
+
+<script>
+
+    // Set today's date as minimum date
+    const dateInput = document.getElementById("travel_date");
+
+    const today = new Date();
+    const localToday = new Date(
+        today.getTime() - today.getTimezoneOffset() * 60000
+    ).toISOString().split("T")[0];
+
+    dateInput.min = localToday;
+
+
+    // Add passenger
+    document.getElementById("addPassenger").addEventListener("click", function() {
+
+        const container = document.getElementById("passengers");
+        const count = container.children.length;
+
+        if (count >= 44) {
+            alert("Maximum 44 passengers allowed.");
+            return;
+        }
+
+        const first = container.children[0];
+        const newPassenger = first.cloneNode(true);
+
+        newPassenger.querySelector("h3").textContent =
+            "Passenger " + (count + 1);
+
+        newPassenger.querySelectorAll("input").forEach(function(input) {
+            input.value = "";
+        });
+
+        newPassenger.querySelector("select").value = "";
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "remove";
+        removeButton.textContent = "REMOVE PASSENGER";
+
+        removeButton.onclick = function() {
+            newPassenger.remove();
+            updateFare();
+            updateSeatOptions();
+            updatePassengerNames();
+        };
+
+        newPassenger.appendChild(removeButton);
+        container.appendChild(newPassenger);
+
+        updateSeatOptions();
+        updateFare();
+    });
+
+
+    // Update passenger headings
+    function updatePassengerNames() {
+
+        const passengers = document.querySelectorAll(".passenger");
+
+        passengers.forEach(function(passenger, index) {
+            passenger.querySelector("h3").textContent =
+                "Passenger " + (index + 1);
+        });
+    }
+
+
+    // Check available seats from server
+    async function checkSeats() {
+
+        const travelDate = dateInput.value;
+        const bus = document.getElementById("bus_id").value;
+        const start = document.getElementById("start").value;
+        const end = document.getElementById("end").value;
+
+        const grid = document.getElementById("seatGrid");
+
+        if (!travelDate || !bus || Number(start) >= Number(end)) {
+            grid.textContent = "Select date, bus and valid route.";
+            return;
+        }
+
+        try {
+
+            const response = await fetch(
+                "/available-seats?date=" + travelDate +
+                "&bus=" + bus +
+                "&start=" + start +
+                "&end=" + end
+            );
+
+            if (!response.ok) {
+                throw new Error("Unable to check seats");
+            }
+
+            const data = await response.json();
+
+            grid.innerHTML = "";
+
+            for (let seat = 1; seat <= 44; seat++) {
+
+                const box = document.createElement("div");
+                box.className = "seat";
+
+                if (data.booked_seats.includes(seat)) {
+                    box.classList.add("booked");
+                    box.textContent = "Seat " + seat + " ✕";
+                } else {
+                    box.classList.add("available");
+                    box.textContent = "Seat " + seat + " ✓";
+                }
+
+                grid.appendChild(box);
+            }
+
+            updateSeatOptions();
+
+        } catch (error) {
+            grid.textContent = "Could not load seats. Please try again.";
+        }
+    }
+
+
+    // Update dropdowns
+    function updateSeatOptions() {
+
+        const bookedBoxes = document.querySelectorAll(".seat.booked");
+
+        const booked = [];
+
+        bookedBoxes.forEach(function(box) {
+            const number = parseInt(box.textContent.match(/\d+/)[0]);
+            booked.push(number);
+        });
+
+        const selects = document.querySelectorAll(".seat-select");
+        const chosen = [];
+
+        selects.forEach(function(select) {
+            if (select.value) {
+                chosen.push(select.value);
+            }
+        });
+
+        selects.forEach(function(select) {
+
+            const current = select.value;
+
+            Array.from(select.options).forEach(function(option) {
+
+                if (option.value === "") return;
+
+                const number = Number(option.value);
+
+                option.disabled =
+                    booked.includes(number) ||
+                    (chosen.includes(option.value) && option.value !== current);
+            });
+        });
+    }
+
+
+    // Calculate total fare
+    function updateFare() {
+
+        const prices = [0, 50, 100, 150, 200, 250, 300, 330, 350];
+
+        const start = Number(document.getElementById("start").value);
+        const end = Number(document.getElementById("end").value);
+
+        let fare = 0;
+
+        if (start < end) {
+            fare = prices[end] - prices[start];
+        }
+
+        const count = document.querySelectorAll(".passenger").length;
+
+        document.getElementById("totalFare").textContent =
+            "Total Fare: ₹" + (fare * count);
+    }
+
+
+    dateInput.addEventListener("change", checkSeats);
+
+    document.getElementById("bus_id").addEventListener("change", checkSeats);
+    document.getElementById("start").addEventListener("change", function() {
+        checkSeats();
+        updateFare();
+    });
+
+    document.getElementById("end").addEventListener("change", function() {
+        checkSeats();
+        updateFare();
+    });
+
+    document.getElementById("passengers").addEventListener("change", function(event) {
+        if (event.target.classList.contains("seat-select")) {
+            updateSeatOptions();
+        }
+    });
+
+    updateFare();
+
+</script>
+
 </body>
 </html>
-
